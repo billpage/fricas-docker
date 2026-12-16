@@ -2,7 +2,8 @@
 # run_fricas_container.sh: run a FriCAS script in the local "fricas" Docker container.
 #
 # Usage: run_fricas_container.sh DIR/STEM.input [timeout_seconds]
-#   If DIR/STEM.spad exists it is sent too and compiled ()compile) before the script.
+#   If DIR/STEM.as (Aldor) or DIR/STEM.spad exists it is sent too and compiled
+#   ()compile) before the script: Aldor first, so the Spad code can use it.
 # Writes DIR/STEM.out (cleaned output) and DIR/STEM.log (raw FriCAS output).
 # Exit: 0 ok, 1 FriCAS error (run stops at the first error), 124 timeout,
 #       2 usage, 3 container not running / variant not built / docker failure.
@@ -16,6 +17,8 @@
 # stream is never read) and land in $FRICAS_WORKDIR/runs/STEM/ (= ~/fricas-work/runs
 # on the host). FriCAS runs with ")set breakmode quit", which makes every error
 # (interpreter, library, Lisp, parse, compile, missing file) exit with status 1.
+# FriCAS itself ignores a failed Aldor compilation; the prelude wraps its
+# run_shell_command so that this is an error too.
 set -u
 
 script=${1:-}
@@ -35,6 +38,7 @@ stem=$(basename "$script" .input)
 out=$dir/$stem.out
 log=$dir/$stem.log
 files=("$stem.input")
+[[ -f $dir/$stem.as ]] && files+=("$stem.as")
 [[ -f $dir/$stem.spad ]] && files+=("$stem.spad")
 
 if [[ ! $variant =~ ^[A-Za-z0-9._-]+$ || ! $output =~ ^(1d|2d)$ ]]; then
@@ -46,7 +50,8 @@ if [[ $(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null) != true
     exit 3
 fi
 
-# $1 stem, $2 timeout, $3 output mode, $4 "spad" if a .spad file was sent
+# $1 stem, $2 timeout, $3 output mode, $4 the files sent (an older run with the same
+# stem may have left others in the directory)
 tar -cf - -C "$dir" "${files[@]}" |
 docker exec -i -u "$user" -w "$workdir" -e FRICAS_VARIANT="$variant" "$container" bash -c '
     d=runs/$1
@@ -62,20 +67,22 @@ docker exec -i -u "$user" -w "$workdir" -e FRICAS_VARIANT="$variant" "$container
             echo ")set output formatted on"
             echo ")set output algebra off"
         fi
+        echo ")lisp (sb-int:encapsulate (quote |run_shell_command|) (quote aldor-check) (lambda (f cmd) (let ((rc (funcall f cmd)) (a (|getEnv| \"ALDOR_COMPILER\"))) (when (and a (not (eql rc 0)) (eql 0 (search a cmd))) (|error| \"Aldor compilation failed\")) rc)))"
         echo ")lisp (progn (princ \"@@FRICAS-RUN@@\") (terpri) (values))"
         echo ")read .$1.run.input"
         echo ")quit"
     } > ".$1.prelude"
-    # The script as run: the .spad compiled first, and in 1d mode the Format1D setting
+    # The script as run: the .as and .spad compiled first, and in 1d mode the Format1D setting
     # re-applied after every system command, because )compile, )lib etc. reset it.
     {
-        [ "$4" = spad ] && echo ")compile $1.spad"
+        case " $4 " in *" $1.as "*) echo ")compile $1.as" ;; esac
+        case " $4 " in *" $1.spad "*) echo ")compile $1.spad" ;; esac
         cat "$1.input"; echo
     } | if [ "$3" = 1d ]; then
         awk "{ print } /^[ \t]*\\)/ { print \"setFormat!(Format1D)\$JFriCASSupport -- @@1D@@\" }"
     else cat; fi > ".$1.run.input"
     exec timeout "$2" fricas -nosman < ".$1.prelude"
-' _ "$stem" "$timeout" "$output" "$([[ ${#files[@]} -gt 1 ]] && echo spad)" > "$log" 2>&1
+' _ "$stem" "$timeout" "$output" "${files[*]}" > "$log" 2>&1
 rc=$?
 
 # Clean the raw log: drop the banner and prelude (everything up to the marker and its

@@ -1,4 +1,4 @@
-# FriCAS (from git) on SBCL (from source), for STRIX.
+# FriCAS (from git) on SBCL (from source), with the Aldor compiler (from git), for STRIX.
 # Build with `make build` (see Makefile for the arguments and README.md for use).
 FROM ubuntu:24.04
 
@@ -7,7 +7,10 @@ ARG SBCL_TAG=sbcl-2.6.10
 # FRICASsys inherit it, so FriCAS needs no extra runtime option.
 ARG SBCL_OPTS="--fancy --dynamic-space-size=8Gb"
 ARG FRICAS_REF=1.4.0
-ARG FRICAS_CONFIGURE="--enable-gmp"
+# aldorlang/aldor commit. Aldor and FriCAS must match: Aldor from 2026 on needs
+# FriCAS c414020e (PR #224, in 1.4.0), because generators changed scope rules.
+ARG ALDOR_REF=7814859a96e86f32d21a8e6e9a17b3ab5b5307ab
+ARG FRICAS_CONFIGURE="--enable-gmp --enable-aldor --with-aldor-binary=/opt/aldor/bin/aldor"
 ARG JOBS=12
 # 1 = run FriCAS's `make check` once while the build tree exists; log kept in the image.
 # It runs as user fricas: as root, files.input's chmod-400 test cannot fail as expected.
@@ -21,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential git ca-certificates curl less rlwrap \
         sbcl zlib1g-dev libzstd-dev libgmp-dev \
         libx11-dev libxt-dev libice-dev libsm-dev libxau-dev libxdmcp-dev libxpm-dev \
-        xvfb xauth \
+        xvfb xauth bison flex byacc \
  && rm -rf /var/lib/apt/lists/*
 
 # --- SBCL from source; Ubuntu's sbcl is only the bootstrap host and is removed after
@@ -33,6 +36,19 @@ RUN git clone --depth 1 --branch "${SBCL_TAG}" https://github.com/sbcl/sbcl /tmp
  && cd / && rm -rf /tmp/sbcl \
  && apt-get purge -y sbcl && apt-get autoremove -y \
  && /usr/local/bin/sbcl --version
+
+# --- Aldor compiler and libraries in /opt/aldor; the git commit shows in `aldor -version`.
+RUN git init -q /tmp/aldor && cd /tmp/aldor \
+ && git fetch -q --depth 1 https://github.com/aldorlang/aldor "${ALDOR_REF}" \
+ && git checkout -q FETCH_HEAD \
+ && mkdir /tmp/ab && cd /tmp/ab \
+ && /tmp/aldor/aldor/configure --prefix=/opt/aldor --disable-maintainer-mode --disable-java \
+ && make -j"${JOBS}" \
+ && make install \
+ && ln -s /opt/aldor/bin/aldor /usr/local/bin/aldor \
+ && cd / && rm -rf /tmp/aldor /tmp/ab
+# Read by FriCAS's )compile for .as files.
+ENV ALDOR_COMPILER=/opt/aldor/bin/aldor
 
 # --- user fricas = wspage's UID/GID, so files in the bind mounts belong to wspage
 RUN userdel -r ubuntu 2>/dev/null || true; \
