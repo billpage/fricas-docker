@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """fricas_mcp.py: lets claude.ai chats run FriCAS on Bill's STRIX server.
 
-One tool, run_fricas(code, name, timeout, variant, output, spad): saves the code as
-~/fricas-work/host-runs/<stamp>-<name>/<stamp>-<name>.input (plus .spad if given) on
+One tool, run_fricas(code, name, timeout, variant, output, spad, aldor): saves the code as
+~/fricas-work/host-runs/<stamp>-<name>/<stamp>-<name>.input (plus .spad / .as if given) on
 this machine, runs it with FRICAS_RUNNER (run_fricas_container.sh on STRIX,
 run_fricas_ssh.sh elsewhere), and returns the status and output.
 
@@ -31,12 +31,15 @@ server = MCPServer(
         "Runs FriCAS 1.4.0 (SBCL, Docker container on STRIX) as a script read with "
         ")read, so each input line is echoed before its result. Each call is a fresh "
         "FriCAS process. The run stops at the first error of any kind (interpreter, "
-        "library, Lisp, parse, Spad compile) with status 'FriCAS reported an error': "
-        "the message just before the end is the error to fix. Results are shown in "
+        "library, Lisp, parse, Spad or Aldor compile) with status 'FriCAS reported "
+        "an error': the message just before the end is the error to fix. Results are shown in "
         "one-line Format1D form by default (re-enterable, e.g. 3*5*17, sqrt(%pi)) "
         "followed by their Type; output='2d' gives the classic 2-D display. To test "
         "Spad code, pass it as 'spad': it is compiled with )compile before the script "
-        "runs. variant='dev' (or a build name) uses Bill's development build. Use "
+        "runs. Aldor code goes in 'aldor' the same way (start it with #include "
+        "\"fricas\"); it is compiled before 'spad', which can use it. Aldor sees only "
+        "the built-in FriCAS library, not your own Spad code. variant='dev' (or a "
+        "build name) uses Bill's development build. Use "
         ")lisp for native Lisp (SBCL). Do not end the script with )quit. Check "
         "symbolic results numerically before relying on them."),
 )
@@ -45,7 +48,7 @@ server = MCPServer(
 @server.tool()
 def run_fricas(code: str, name: str = "run", timeout: int = 300,
                variant: str = "release", output: str = "1d",
-               spad: str = "") -> str:
+               spad: str = "", aldor: str = "") -> str:
     """Run a FriCAS script on Bill's server and return its output.
 
     code: FriCAS interpreter input, one command per line (system commands such as
@@ -56,6 +59,9 @@ def run_fricas(code: str, name: str = "run", timeout: int = 300,
              or the name of a specific dev build.
     output: '1d' (default, one-line results) or '2d' (classic 2-D layout).
     spad: optional Spad source; saved next to the script and compiled before it.
+    aldor: optional Aldor source (first line: #include "fricas"); compiled before
+           'spad' and the script. Works in the release, and in dev builds made
+           with --aldor.
 
     Returns a status line (ok / FriCAS reported an error / timed out / ...),
     the saved script path, and the output.
@@ -75,6 +81,8 @@ def run_fricas(code: str, name: str = "run", timeout: int = 300,
     script.write_text(code if code.endswith("\n") else code + "\n")
     if spad.strip():
         script.with_suffix(".spad").write_text(spad)
+    if aldor.strip():
+        script.with_suffix(".as").write_text(aldor)
     timeout = max(1, min(int(timeout), MAX_TIMEOUT))
     env = dict(os.environ, FRICAS_VARIANT=variant, FRICAS_OUTPUT=output)
 

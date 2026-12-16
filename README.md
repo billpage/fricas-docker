@@ -2,13 +2,14 @@
 
 FriCAS for Bill Page's machines: a Docker image on STRIX with FriCAS built from the
 [fricas/fricas](https://github.com/fricas/fricas) git repository on an SBCL built from
-source, dev builds of [billpage/fricas-dev](https://github.com/billpage/fricas-dev), and
+source, with the [Aldor](https://github.com/aldorlang/aldor) compiler and FriCAS's Aldor
+interface, dev builds of [billpage/fricas-dev](https://github.com/billpage/fricas-dev), and
 `run_fricas`, a local MCP tool that lets Claude desktop-app chats on STRIX and ASUS run
 FriCAS in the container. Claude's instructions for using it are the `fricas` skill in
 `billpage/claude-plugins` (`research:fricas`).
 
 ```
-Dockerfile, Makefile     the image and container (FriCAS 1.4.0, SBCL 2.6.10, GMP)
+Dockerfile, Makefile     the image and container (FriCAS 1.4.0, SBCL 2.6.10, GMP, Aldor)
 scripts/                 copied into the image: fricas (variant wrapper), fricas-variant, fricas-dev-build
 tool/                    run_fricas: MCP server, runners, installer (installed into ~/maple-connector)
 ```
@@ -17,6 +18,7 @@ tool/                    run_fricas: MCP server, runners, installer (installed i
 |---|---|---|
 | (image) | `/usr/local/bin/sbcl` | SBCL `$(SBCL_TAG)`, default heap 8 GiB (`--dynamic-space-size=8Gb` at build) |
 | (image) | `/opt/fricas/<ref>`, `/opt/fricas/release` | release FriCAS; `make-check.log` / `.status` from the build |
+| (image) | `/opt/aldor`, `/usr/local/bin/aldor` | Aldor compiler and libraries, commit `$(ALDOR_REF)` |
 | (image) | `/usr/local/src/fricas` | its source (tag `<ref>`) |
 | `~/fricas-work` | `/home/fricas/work` | runs: `runs/<stem>/` (container side), `host-runs/` (tool side) |
 | `~/fricas-dev` | `/home/fricas/dev` | `src/fricas` (git clone, on the host), `build/<name>`, `install/<name>`, `install/current`, `variant` |
@@ -29,12 +31,12 @@ belongs to wspage.
 ```bash
 make build          # SBCL + FriCAS + FriCAS's test suite; log in build-<ref>-<sbcl>.log
 make run            # container "fricas", restart unless-stopped, no ports
-make check          # versions, heap, factor(2^64-1), Gaussian integral, test-suite status
+make check          # versions, heap, factor(2^64-1), Gaussian integral, Aldor, test-suite status
 make check-log      # tail of the test-suite log
 ```
 
 Variables (override on the make command line): `SBCL_TAG`, `SBCL_OPTS`, `FRICAS_REF`,
-`JOBS` (12), `RUN_CHECK` (1). If the parallel build fails, retry with `JOBS=1`. A new
+`ALDOR_REF`, `JOBS` (12), `RUN_CHECK` (1). If the parallel build fails, retry with `JOBS=1`. A new
 version (`make build SBCL_TAG=sbcl-2.6.11`) gets a new image tag; a rebuild with the same
 tag keeps the replaced image as `<tag>-prev`. Switch with `make restart` (or
 `make restart IMAGE=<tag>` to go back). Dev builds live on the host and survive both.
@@ -43,6 +45,25 @@ Interactive use: `make fricas` (FriCAS, release or the chosen variant), `make sb
 `make shell`. In the container, `fricas` is a wrapper that picks the build:
 `$FRICAS_VARIANT`, else the word in `~/dev/variant` (set by `fricas-variant`), else
 `release`.
+
+## Aldor
+
+`)compile foo.as` in FriCAS compiles Aldor code and loads it; the file starts with
+`#include "fricas"`. The interface (`libfricas.al`, Aldor's view of the FriCAS library) is
+built with the release, and FriCAS's test suite then includes its three Aldor tests.
+`aldor` also works on its own in the container (`aldor -grun -laldor hello.as`).
+
+- **Versions must match.** `ALDOR_REF` is a fixed commit. Aldor's new coroutines restrict
+  what a generator may assign to, and FriCAS adapted in c414020e
+  ([PR #224](https://github.com/fricas/fricas/pull/224)), which is in 1.4.0. An older
+  FriCAS fails in `axextend.ap` with this Aldor. After changing either version, read the
+  result of `make check`.
+- Aldor code sees the built-in library only, not Spad code compiled in the same session.
+  The other direction works: Spad code can use an Aldor domain compiled before it.
+- FriCAS reports an Aldor compile error but does not treat it as an error: a script goes
+  on. `run_fricas` does stop there.
+- The interface build needs the usual 8 MB stack (`ulimit -s`); with 4 MB, Aldor crashes
+  at LODOF2 (fricas-devel, 2026-03-05).
 
 ## Dev builds
 
@@ -56,7 +77,8 @@ tail -f ~/fricas-dev/build/master/build.log                # ends with "=== … 
 docker exec fricas fricas-variant                          # show the default and the builds
 ```
 
-Options: `--clean` (reconfigure from scratch), `-- <configure args>` (first run or with
+Options: `--clean` (reconfigure from scratch), `--aldor` (also build the Aldor interface;
+needed for `)compile foo.as` in that build, and slow), `-- <configure args>` (first run or with
 `--clean`), `JOBS=n`. A later run of the same name is incremental. New Spad files need no
 dev build: `)compile` them in the release FriCAS.
 
@@ -64,17 +86,18 @@ dev build: `)compile` them in the release FriCAS.
 
 The Claude desktop app starts `fricas_mcp.py` as a local stdio MCP server (in the
 `~/maple-connector` venv, next to the maple and sage servers). Its tool
-`run_fricas(code, name, timeout, variant, output, spad)` saves the script under
+`run_fricas(code, name, timeout, variant, output, spad, aldor)` saves the script under
 `~/fricas-work/host-runs/<stamp>-<name>/` and runs it with `FRICAS_RUNNER`:
 `run_fricas_container.sh` on STRIX (local `docker exec`), `run_fricas_ssh.sh` on other
 LAN machines (ssh to STRIX, which runs the container runner). Both take
-`DIR/STEM.input [timeout]`, send `DIR/STEM.spad` along if present, honour
+`DIR/STEM.input [timeout]`, send `DIR/STEM.as` and `DIR/STEM.spad` along if present
+(compiled in that order before the script), honour
 `FRICAS_VARIANT` and `FRICAS_OUTPUT`, write `STEM.out` and `STEM.log`, and exit 0 (ok),
 1 (FriCAS error), 124 (timeout), 2 (usage) or 3 (container/variant/ssh).
 
 How a run behaves:
 - `)set breakmode quit`: the first error of any kind (interpreter, library, Lisp, parse,
-  Spad compile, missing file, stack exhaustion) ends the run with exit status 1.
+  Spad or Aldor compile, missing file, stack exhaustion) ends the run with exit status 1.
 - The script is run with `)read`, so input lines are echoed; prompts and banner are
   removed (the banner is cut at a marker printed from Lisp).
 - `output=1d` (default): results in `Format1D` one-line form via
@@ -102,6 +125,11 @@ Dockerfile fixes; it was rebuilt from this repository the same afternoon (FriCAS
 145 s with `JOBS=12`), and that build reports SBCL `2.6.10` and `make check: ok` (the
 test suite now runs as user `fricas`; as root, `files.input`'s `chmod 400` test fails).
 The tool was rechecked against it for the release and the `master` dev build.
+
+2026-12-16: Aldor added (compiler, interface, `aldor` parameter of `run_fricas`,
+`--aldor` for dev builds). Tested before STRIX by building this Dockerfile in Claude's
+workspace: `make check: ok` including FriCAS's Aldor tests, and a `--aldor` dev build of
+fricas/fricas master 33e2f421.
 
 ## Rules
 

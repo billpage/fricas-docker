@@ -1,5 +1,5 @@
 #!/bin/bash
-# fricas-dev-build NAME [--activate] [--clean] [-- extra configure args]
+# fricas-dev-build NAME [--activate] [--clean] [--aldor] [-- extra configure args]
 #
 # Builds $FRICAS_DEV/src/fricas (Bill's clone of billpage/fricas-dev) out of tree:
 #   build dir  $FRICAS_DEV/build/NAME   (log: build.log, appended)
@@ -7,20 +7,23 @@
 # The first run configures; later runs only `make && make install` (incremental).
 # --clean     delete build and install dirs first (reconfigure from scratch)
 # --activate  point $FRICAS_DEV/install/current at NAME (the "dev" variant)
+# --aldor     build the Aldor interface too, so )compile works on .as files (first run or
+#             with --clean; it adds a lot of build time, so it is off by default)
 # JOBS=n overrides the parallel make count (default: nproc).
 set -u
 DEV=${FRICAS_DEV:-/home/fricas/dev}
 name=${1:-}
 if [[ -z $name || $name == -* || $name == */* || $name == current ]]; then
-    echo "usage: fricas-dev-build NAME [--activate] [--clean] [-- configure args]" >&2
+    echo "usage: fricas-dev-build NAME [--activate] [--clean] [--aldor] [-- configure args]" >&2
     exit 2
 fi
 shift
-activate=0 clean=0
+activate=0 clean=0 aldor=()
 while [[ $# -gt 0 ]]; do
     case $1 in
         --activate) activate=1; shift ;;
         --clean)    clean=1; shift ;;
+        --aldor)    aldor=(--enable-aldor --with-aldor-binary=/opt/aldor/bin/aldor); shift ;;
         --)         shift; break ;;
         *)          echo "unknown option: $1" >&2; exit 2 ;;
     esac
@@ -33,6 +36,11 @@ if [[ ! -x $src/configure ]]; then
     echo "no FriCAS source at $src" >&2
     exit 2
 fi
+if [[ ${#aldor[@]} -gt 0 && $clean == 0 && -f $b/config.status ]] &&
+   ! grep -q 'BUILD_ALDOR_INTERFACE.*yes' "$b/config.status"; then
+    echo "build '$name' is already configured without Aldor; add --clean" >&2
+    exit 2
+fi
 if [[ $clean == 1 ]]; then rm -rf "$b" "$inst"; fi
 mkdir -p "$b"
 log=$b/build.log
@@ -43,7 +51,7 @@ log=$b/build.log
     echo "=== $(date -Is) build '$name' from $(git -C "$src" rev-parse --abbrev-ref HEAD 2>/dev/null)" \
          "@ $(git -C "$src" describe --always --dirty 2>/dev/null)"
     if [[ ! -f config.status ]]; then
-        "$src/configure" --prefix="$inst" --with-lisp=/usr/local/bin/sbcl --enable-gmp "$@"
+        "$src/configure" --prefix="$inst" --with-lisp=/usr/local/bin/sbcl --enable-gmp "${aldor[@]}" "$@"
     fi
     make -j"${JOBS:-$(nproc)}"
     make install

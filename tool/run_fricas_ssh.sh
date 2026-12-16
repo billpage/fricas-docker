@@ -3,7 +3,8 @@
 # LAN machine, by ssh to the STRIX host and its run_fricas_container.sh.
 #
 # Usage: run_fricas_ssh.sh DIR/STEM.input [timeout_seconds]
-#   DIR/STEM.spad, if present, is sent too (compiled before the script).
+#   DIR/STEM.as (Aldor) and DIR/STEM.spad, if present, are sent too (compiled before
+#   the script).
 # Writes DIR/STEM.out (the cleaned output returned by STRIX).
 # Exit: 0 ok, 1 FriCAS error, 124 timeout, 2 usage, 3 ssh/container/variant failure.
 #
@@ -36,6 +37,7 @@ stem=$(basename "$script" .input)
 rstem="$(hostname -s)-$stem"
 out=$dir/$stem.out
 files=("$stem.input")
+[[ -f $dir/$stem.as ]] && files+=("$stem.as")
 [[ -f $dir/$stem.spad ]] && files+=("$stem.spad")
 
 # Remote side: unpack into its own run directory, then hand over to the container runner.
