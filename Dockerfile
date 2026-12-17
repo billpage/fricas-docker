@@ -7,8 +7,7 @@ ARG SBCL_TAG=sbcl-2.6.10
 # FRICASsys inherit it, so FriCAS needs no extra runtime option.
 ARG SBCL_OPTS="--fancy --dynamic-space-size=8Gb"
 ARG FRICAS_REF=1.4.0
-# aldorlang/aldor commit. Aldor and FriCAS must match: Aldor from 2026 on needs
-# FriCAS c414020e (PR #224, in 1.4.0), because generators changed scope rules.
+# aldorlang/aldor commit, tested with this FRICAS_REF (see README.md, "Aldor").
 ARG ALDOR_REF=7814859a96e86f32d21a8e6e9a17b3ab5b5307ab
 ARG FRICAS_CONFIGURE="--enable-gmp --enable-aldor --with-aldor-binary=/opt/aldor/bin/aldor"
 ARG JOBS=12

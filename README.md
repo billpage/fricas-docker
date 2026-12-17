@@ -53,11 +53,12 @@ Interactive use: `make fricas` (FriCAS, release or the chosen variant), `make sb
 built with the release, and FriCAS's test suite then includes its three Aldor tests.
 `aldor` also works on its own in the container (`aldor -grun -laldor hello.as`).
 
-- **Versions must match.** `ALDOR_REF` is a fixed commit. Aldor's new coroutines restrict
-  what a generator may assign to, and FriCAS adapted in c414020e
-  ([PR #224](https://github.com/fricas/fricas/pull/224)), which is in 1.4.0. An older
-  FriCAS fails in `axextend.ap` with this Aldor. After changing either version, read the
-  result of `make check`.
+- **Versions are pinned as a tested pair** (`ALDOR_REF`, `FRICAS_REF`). FriCAS's
+  `axextend.as` was adapted to Aldor's new coroutines in c414020e
+  ([PR #224](https://github.com/fricas/fricas/pull/224), in 1.4.0), after a build with
+  Aldor `def608d0` failed there (fricas-devel, August 2026). The Aldor pinned here compiles
+  both the old and the new file, so it is not tied to that change. After changing either
+  version, run `make check`.
 - Aldor code sees the built-in library only, not Spad code compiled in the same session.
   The other direction works: Spad code can use an Aldor domain compiled before it.
 - FriCAS reports an Aldor compile error but does not treat it as an error: a script goes
