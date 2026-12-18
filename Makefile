@@ -58,7 +58,7 @@ check:
 	docker exec $(NAME) sh -c 'aldor -version | head -n 1'
 	printf '%s\n' ')set breakmode quit' ')set quit unprotected' \
 	  ')compile sieve.as' 'if sieve 100 ~= 25 then error "wrong sieve result"' ')quit' | \
-	  docker exec -i $(NAME) sh -c 'd=$$(mktemp -d) && cd $$d && \
+	  docker exec -i $(NAME) sh -c 'd=$$(mktemp -d) && trap "rm -rf $$d" EXIT && cd $$d && \
 	    cp /usr/local/src/fricas/src/input/sieve.as . && \
 	    FRICAS_VARIANT=release fricas -nosman' > /tmp/fricas-aldor-check.log 2>&1 \
 	  && echo "Aldor in FriCAS: ok" \
