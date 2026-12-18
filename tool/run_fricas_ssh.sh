@@ -9,8 +9,9 @@
 # Exit: 0 ok, 1 FriCAS error, 124 timeout, 2 usage, 3 ssh/container/variant failure.
 #
 # The files go over ssh as a tar stream to STRIX ~/fricas-work/host-runs/<host>-STEM/
-# (renamed <host>-STEM.*), then STRIX's container runner takes over. FRICAS_VARIANT
-# and FRICAS_OUTPUT are passed along (ssh does not forward the environment).
+# (renamed <host>-STEM.*), then STRIX's container runner takes over. FRICAS_VARIANT,
+# FRICAS_OUTPUT and FRICAS_ALDOR_USES_SPAD are passed along (ssh does not forward
+# the environment).
 #
 # Overrides: FRICAS_SSH_HOST (wspage@192.168.4.73), FRICAS_SSH_PORT (22),
 #            FRICAS_REMOTE_RUNNER (~/maple-connector/run_fricas_container.sh).
@@ -24,8 +25,9 @@ if [[ -z $script || ! -f $script || $script != *.input || ! $timeout =~ ^[0-9]+$
 fi
 variant=${FRICAS_VARIANT:-release}
 output=${FRICAS_OUTPUT:-1d}
-if [[ ! $variant =~ ^[A-Za-z0-9._-]+$ || ! $output =~ ^(1d|2d)$ ]]; then
-    echo "bad FRICAS_VARIANT or FRICAS_OUTPUT" >&2
+usesspad=${FRICAS_ALDOR_USES_SPAD:-0}
+if [[ ! $variant =~ ^[A-Za-z0-9._-]+$ || ! $output =~ ^(1d|2d)$ || ! $usesspad =~ ^[01]$ ]]; then
+    echo "bad FRICAS_VARIANT, FRICAS_OUTPUT or FRICAS_ALDOR_USES_SPAD" >&2
     exit 2
 fi
 
@@ -42,10 +44,10 @@ files=("$stem.input")
 
 # Remote side: unpack into its own run directory, then hand over to the container runner.
 remote='d=~/fricas-work/host-runs/$1; mkdir -p "$d" && tar -xf - -C "$d" || exit 3
-FRICAS_VARIANT=$3 FRICAS_OUTPUT=$4 exec '"$runner"' "$d/$1.input" "$2"'
+FRICAS_VARIANT=$3 FRICAS_OUTPUT=$4 FRICAS_ALDOR_USES_SPAD=$5 exec '"$runner"' "$d/$1.input" "$2"'
 tar -cf - -C "$dir" --transform "s|^$stem\\.|$rstem.|" "${files[@]}" |
 ssh -4 -T -p "$port" -o BatchMode=yes -o ConnectTimeout=10 "$host" \
-    "bash -c $(printf %q "$remote") _ $(printf %q "$rstem") $timeout $variant $output" \
+    "bash -c $(printf %q "$remote") _ $(printf %q "$rstem") $timeout $variant $output $usesspad" \
     > "$out" 2>&1
 rc=$?
 

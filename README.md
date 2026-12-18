@@ -59,10 +59,23 @@ built with the release, and FriCAS's test suite then includes its three Aldor te
   Aldor `def608d0` failed there (fricas-devel, August 2026). The Aldor pinned here compiles
   both the old and the new file, so it is not tied to that change. After changing either
   version, run `make check`.
-- Aldor code sees the built-in library only, not Spad code compiled in the same session.
-  The other direction works: Spad code can use an Aldor domain compiled before it.
+- Aldor code sees the built-in library only, not Spad code compiled in the same session:
+  a Spad constructor named in Aldor code has "No meaning". The other direction works:
+  Spad code can use an Aldor domain compiled before it. To go from Spad to Aldor, see
+  the bridge below.
 - FriCAS reports an Aldor compile error but does not treat it as an error: a script goes
   on. `run_fricas` does stop there.
+- **The Spad-to-Aldor bridge.** Aldor learns about FriCAS constructors from `.ap` files
+  that FriCAS writes itself (`makeAxExportForm` in `ax.boot`, the function that builds
+  the interface). After `)compile foo.spad`, the same function describes the new
+  constructors, `aldor` compiles that description to `spadlib.ao`, and Aldor code that
+  says `#library SpadLib "spadlib.ao"` and `import from SpadLib;` can use them. FriCAS
+  loads an Aldor file only together with the initializer of every unit the file imports;
+  `spadlib` gets the no-op initializer that FriCAS gives its own unit `fricas`
+  (`createInitializers` in `daase.lisp`). Without it, the load fails with
+  `Aldor file "spadlib" is missing!`. `run_fricas(..., aldor_uses_spad=True)` does all
+  of this. Tested with Spad packages, a parameterized domain and a category (an Aldor
+  package taking a parameter of a Spad category), in the release and in a dev build.
 - The interface build needs the usual 8 MB stack (`ulimit -s`); with 4 MB, Aldor crashes
   at LODOF2 (fricas-devel, 2026-03-05).
 
@@ -87,13 +100,13 @@ dev build: `)compile` them in the release FriCAS.
 
 The Claude desktop app starts `fricas_mcp.py` as a local stdio MCP server (in the
 `~/maple-connector` venv, next to the maple and sage servers). Its tool
-`run_fricas(code, name, timeout, variant, output, spad, aldor)` saves the script under
+`run_fricas(code, name, timeout, variant, output, spad, aldor, aldor_uses_spad)` saves the script under
 `~/fricas-work/host-runs/<stamp>-<name>/` and runs it with `FRICAS_RUNNER`:
 `run_fricas_container.sh` on STRIX (local `docker exec`), `run_fricas_ssh.sh` on other
 LAN machines (ssh to STRIX, which runs the container runner). Both take
 `DIR/STEM.input [timeout]`, send `DIR/STEM.as` and `DIR/STEM.spad` along if present
 (compiled in that order before the script), honour
-`FRICAS_VARIANT` and `FRICAS_OUTPUT`, write `STEM.out` and `STEM.log`, and exit 0 (ok),
+`FRICAS_VARIANT`, `FRICAS_OUTPUT` and `FRICAS_ALDOR_USES_SPAD`, write `STEM.out` and `STEM.log`, and exit 0 (ok),
 1 (FriCAS error), 124 (timeout), 2 (usage) or 3 (container/variant/ssh).
 
 How a run behaves:
@@ -105,6 +118,11 @@ How a run behaves:
   `setFormat!(Format1D)$JFriCASSupport`. `)compile` and `)lib` reset that setting in
   FriCAS 1.4.0, so the runner re-applies it after every system-command line (tagged
   `-- @@1D@@`, removed from the output). `output=2d`: classic 2-D display.
+- `aldor_uses_spad=True` (`FRICAS_ALDOR_USES_SPAD=1`) reverses the compile order and
+  adds the bridge between the two compiles. The constructors described to Aldor are the
+  names in the Spad file's `)abbrev domain|package|category` lines. If `aldor` cannot
+  compile their description, the run stops with
+  `Spad-to-Aldor bridge failed`.
 
 Install or update on both machines, from ASUS (STRIX first, because the ASUS
 installer's test run goes through STRIX):
@@ -131,6 +149,12 @@ The tool was rechecked against it for the release and the `master` dev build.
 `--aldor` for dev builds). Tested before STRIX by building this Dockerfile in Claude's
 workspace: `make check: ok` including FriCAS's Aldor tests, and a `--aldor` dev build of
 fricas/fricas master 33e2f421.
+
+2026-12-18: the Spad-to-Aldor bridge (`aldor_uses_spad`). First worked by hand in a
+`variant="dev"` run on STRIX (`20261218-120957-aldor-full-G3-spad-bridge`); the runner
+version was tested in Claude's workspace through the MCP server: the release and a dev
+build, 1-D and 2-D output, an Aldor error, missing `#library`/`import`, missing
+`spad`, a `.spad` with no `)abbrev`, and the old order unchanged.
 
 ## Rules
 
